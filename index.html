@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<!-- Throwaway test page: checks USB serial access to the saber from a browser. Not the app. -->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prova collegamento spada</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.45 system-ui, sans-serif; max-width: 42rem; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .3rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  section { border: 1px solid #8886; border-radius: .6rem; padding: .8rem; margin: .8rem 0; }
+  button { font: inherit; min-height: 2.75rem; padding: .4rem .9rem; margin: .2rem .3rem .2rem 0; }
+  label { display: block; margin: .5rem 0; }
+  input[type=text], input[type=number] { font: inherit; padding: .4rem; max-width: 100%; box-sizing: border-box; }
+  input[type=file] { max-width: 100%; }
+  progress { width: 100%; }
+  pre { font-size: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; margin: .5rem 0 0; }
+  .small { font-size: .85rem; opacity: .8; margin: .3rem 0; }
+  #status { font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Prova collegamento spada</h1>
+<p class="small">Pagina di prova non ufficiale. Funziona tutto nel browser: nessun dato viene inviato in rete.</p>
+<p id="status" role="status">Non collegata</p>
+
+<section>
+  <h2>1. Collega</h2>
+  <p class="small">Spada accesa e disarmata, con un cavo USB che trasporti i dati. Chiudi gli altri programmi che usano la spada.</p>
+  <button id="connectSerial">Collega (seriale)</button>
+  <button id="connectUsb">Collega (WebUSB)</button>
+  <button id="disconnect" disabled>Scollega</button>
+  <label><input type="checkbox" id="showAll"> Mostra tutti i dispositivi</label>
+  <p class="small">Prova prima "seriale". "WebUSB" è il ripiego per Android: su Windows è normale che non funzioni.</p>
+</section>
+
+<section>
+  <h2>2. Leggi</h2>
+  <p class="small">Solo lettura: dal codice del firmware, questi due comandi non modificano nulla.</p>
+  <button id="read" disabled>Leggi la spada</button>
+  <button id="saveConfig" disabled>Scarica config.ini</button>
+  <pre id="info"></pre>
+</section>
+
+<section>
+  <h2>3. Carica un file di prova</h2>
+  <p class="small"><b>Scrive nella memoria della spada.</b> Il file non viene assegnato a nessun effetto, ma non si può cancellare da solo: resta lì finché non si cancellano tutti i suoni. Prima leggi la spada e scarica config.ini.</p>
+  <label><input type="radio" name="src" value="generated" checked> File generato da 20 KB, riletto e confrontato alla fine</label>
+  <label><input type="radio" name="src" value="file"> File .RAW scelto da me <input type="file" id="file"></label>
+  <label>Nome sulla spada<br><input type="text" id="name" value="TEST_WEB.RAW" autocomplete="off"></label>
+  <label>Pausa ogni 128 byte, in ms<br><input type="number" id="pause" value="12" min="0" max="100"></label>
+  <button id="upload" disabled>Carica</button>
+  <progress id="progress" value="0" max="1"></progress>
+</section>
+
+<section>
+  <h2>Registro</h2>
+  <button id="copy">Copia il registro</button>
+  <pre id="log"></pre>
+</section>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const FILTERS = [{ vid: 0x0483, pid: 0x5740 }, { vid: 0x16C0, pid: 0x0483 }];
+const TEST_NAME = 'TEST_WEB.RAW';
+const CHUNK = 128;
+const enc = new TextEncoder();
+const dec = new TextDecoder('latin1');
+
+let link = null;      // active transport
+let device = null;    // last data read from the saber
+let configText = '';
+let busy = false;
+
+// ---------- log ----------
+const t0 = performance.now();
+function log(msg) {
+  $('log').textContent += `${((performance.now() - t0) / 1000).toFixed(2)}  ${msg}\n`;
+  $('log').scrollTop = $('log').scrollHeight;
+}
+const show = s => s.replace(/[\x00-\x1f\x7f-\xff]/g, c =>
+  c === '\n' ? '\\n' : c === '\r' ? '\\r' : `<${c.charCodeAt(0).toString(16).padStart(2, '0')}>`);
+
+// ---------- timers in a worker, so a background tab does not slow them down ----------
+const timerWorker = new Worker(URL.createObjectURL(new Blob(
+  ['onmessage=e=>setTimeout(()=>postMessage(e.data.id),e.data.ms)'], { type: 'text/javascript' })));
+const timers = new Map();
+let timerId = 0;
+timerWorker.onmessage = e => { timers.get(e.data)?.(); timers.delete(e.data); };
+const sleep = ms => new Promise(done => {
+  timers.set(++timerId, done);
+  timerWorker.postMessage({ id: timerId, ms });
+});
+
+// ---------- receive buffer ----------
+class Inbox {
+  constructor() { this.data = ''; this.wake = null; this.error = null; }
+  push(bytes) { this.data += dec.decode(bytes); this.wake?.(); }
+  fail(err) { this.error = err; this.wake?.(); }
+  async more(ms) {                       // true if something new arrived in time
+    if (this.error) throw this.error;
+    const before = this.data.length;
+    let timer;
+    await new Promise(done => { this.wake = done; timer = setTimeout(done, ms); });
+    clearTimeout(timer);
+    this.wake = null;
+    if (this.error) throw this.error;
+    return this.data.length > before;
+  }
+  // find(data) returns the end index of the answer, or -1 while incomplete.
+  async take(find, idleMs, what) {
+    for (;;) {
+      const end = find(this.data);
+      if (end >= 0) {
+        const out = this.data.slice(0, end);
+        this.data = this.data.slice(end);
+        return out;
+      }
+      if (!await this.more(idleMs)) {
+        throw new Error(`Nessuna risposta completa (${what}). Ricevuti ${this.data.length} caratteri, ultimi: "${show(this.data.slice(-80))}"`);
+      }
+    }
+  }
+  async drain(quietMs = 250) {
+    while (await this.more(quietMs));
+    const rest = this.data;
+    this.data = '';
+    return rest;
+  }
+  async line(idleMs, what) {
+    for (;;) {
+      const l = await this.take(d => d.indexOf('\n') + 1 || -1, idleMs, what);
+      if (!l.startsWith('#') && l.trim()) return l.trim();   // skip debug and empty lines
+    }
+  }
+}
+
+// ---------- transports ----------
+async function openSerial() {
+  const filters = $('showAll').checked ? [] : FILTERS.map(f => ({ usbVendorId: f.vid, usbProductId: f.pid }));
+  const port = await navigator.serial.requestPort({ filters });
+  const i = port.getInfo();
+  log(`Porta scelta: ${hexId(i.usbVendorId, i.usbProductId)}`);
+  await port.open({ baudRate: 115200, bufferSize: 4096 });
+  try { await port.setSignals({ dataTerminalReady: true, requestToSend: true }); }
+  catch (e) { log(`setSignals non riuscito: ${e.message}`); }
+  const inbox = new Inbox();
+  const writer = port.writable.getWriter();
+  let reader, closing = false;
+  const pump = (async () => {
+    try {
+      while (port.readable && !closing) {
+        reader = port.readable.getReader();
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            inbox.push(value);
+          }
+        } finally { reader.releaseLock(); }
+      }
+    } catch (e) { if (!closing) lost(inbox, e); }
+  })();
+  return {
+    kind: 'Web Serial', inbox,
+    write: b => writer.write(b),
+    async close() {
+      closing = true;
+      try { await reader?.cancel(); } catch {}
+      await pump;
+      try { writer.releaseLock(); } catch {}
+      await port.close();
+    },
+  };
+}
+
+async function openUsb() {
+  const filters = $('showAll').checked ? [] : FILTERS.map(f => ({ vendorId: f.vid, productId: f.pid }));
+  const dev = await navigator.usb.requestDevice({ filters });
+  log(`Dispositivo scelto: ${hexId(dev.vendorId, dev.productId)} ${dev.productName || ''}`);
+  await dev.open();
+  try {
+    if (!dev.configuration) await dev.selectConfiguration(1);
+    const find = cls => dev.configuration.interfaces.find(i => i.alternates[0].interfaceClass === cls);
+    const comm = find(2), data = find(10);
+    if (!data) throw new Error('Interfaccia seriale non trovata');
+    if (comm) await dev.claimInterface(comm.interfaceNumber);
+    await dev.claimInterface(data.interfaceNumber);
+    const eps = data.alternates[0].endpoints;
+    const epIn = eps.find(e => e.direction === 'in'), epOut = eps.find(e => e.direction === 'out');
+    if (comm) {
+      const ctl = { requestType: 'class', recipient: 'interface', index: comm.interfaceNumber };
+      // 115200 baud, 8N1
+      await dev.controlTransferOut({ ...ctl, request: 0x20, value: 0 }, new Uint8Array([0x00, 0xC2, 0x01, 0x00, 0, 0, 8]));
+      await dev.controlTransferOut({ ...ctl, request: 0x22, value: 3 });   // DTR + RTS
+    }
+    const inbox = new Inbox();
+    let closing = false;
+    (async () => {
+      try {
+        while (!closing) {
+          const r = await dev.transferIn(epIn.endpointNumber, epIn.packetSize * 16);
+          if (r.status === 'stall') await dev.clearHalt('in', epIn.endpointNumber);
+          else if (r.data?.byteLength) inbox.push(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength));
+        }
+      } catch (e) { if (!closing) lost(inbox, e); }
+    })();
+    return {
+      kind: 'WebUSB', inbox,
+      async write(b) {
+        const r = await dev.transferOut(epOut.endpointNumber, b);
+        if (r.status !== 'ok') throw new Error(`Scrittura USB: ${r.status}`);
+      },
+      async close() { closing = true; await dev.close(); },
+    };
+  } catch (e) {
+    try { await dev.close(); } catch {}
+    throw e;
+  }
+}
+
+const hexId = (v, p) => [v, p].map(n => n === undefined ? '????' : n.toString(16).padStart(4, '0')).join(':');
+
+function lost(inbox, e) {
+  if (link?.inbox === inbox) { link.close().catch(() => {}); link = null; device = null; }
+  inbox.fail(new Error(`Collegamento perso: ${e.message}`));
+  log(`Collegamento perso: ${e.message}`);
+  setStatus('Collegamento perso');
+  refresh();
+}
+
+// ---------- protocol ----------
+async function command(cmd) {
+  const rest = link.inbox.data;
+  if (rest) log(`Scartati dati precedenti: "${show(rest.slice(-80))}"`);
+  link.inbox.data = '';
+  log(`> ${cmd}`);
+  await link.write(enc.encode(cmd + '\n'));
+}
+
+async function readInfo() {
+  const start = performance.now();
+  await command('V');
+  // The answer holds two 0x03 bytes: end of the file list, end of the answer.
+  const raw = await link.inbox.take(d => {
+    const first = d.indexOf('\x03');
+    return first < 0 ? -1 : d.indexOf('\x03', first + 1) + 1 || -1;
+  }, 5000, 'V');
+  log(`< V: ${raw.length} caratteri in ${Math.round(performance.now() - start)} ms`);
+  const masked = raw.replace(/(Serial Number: )[^\r\n]*/, '$1***');
+  log(`  inizio "${show(masked.slice(0, 60))}" fine "${show(raw.slice(-40))}"`);
+  const get = re => raw.match(re)?.[1]?.trim();
+  const d = {
+    build: get(/Build: (.*)/), serial: get(/Serial Number: (.*)/), hw: get(/HW Version: (.*)/),
+    size: +get(/Memory Size: (\d+)/), free: +get(/Memory Free: (\d+)/), used: +get(/Memory Used: (\d+)/),
+    block: get(/Block Size: (\d+)/),
+    files: [...raw.matchAll(/^(\S+\.\w+)\s+(\d+)\r?$/gm)].map(m => ({ name: m[1], size: +m[2] })),
+  };
+  if (!d.build) throw new Error('Il dispositivo non risponde come una spada Anima.');
+  d.model = d.build.startsWith('NXT_') ? 'NXT' : 'EVO';
+  return d;
+}
+
+function endOfJson(d) {
+  let depth = 0, inString = false, i = d.indexOf('{');
+  if (i < 0) return -1;
+  for (; i < d.length; i++) {
+    const c = d[i];
+    if (inString) { if (c === '\\') i++; else if (c === '"') inString = false; }
+    else if (c === '"') inString = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+async function readConfig() {
+  const start = performance.now();
+  await command('RD?config.ini');
+  const raw = await link.inbox.take(endOfJson, 5000, 'config.ini');
+  const ms = Math.round(performance.now() - start);
+  const tail = await link.inbox.drain();
+  const from = raw.indexOf('{');
+  log(`< config.ini: ${raw.length - from} byte in ${ms} ms, prima "${show(raw.slice(0, from))}", dopo "${show(tail)}"`);
+  const text = raw.slice(from);
+  JSON.parse(text);
+  return text;
+}
+
+async function doRead() {
+  device = null;
+  configText = '';
+  device = await readInfo();
+  configText = await readConfig();
+  const c = JSON.parse(configText);
+  const listed = new Set(device.files.map(f => f.name));
+  const wanted = Object.values(c.sounds || {}).filter(Array.isArray).flat();
+  const missing = [...new Set(wanted.filter(n => !listed.has(n)))];
+  const text = [
+    `Modello: ${device.model} (${device.build})`,
+    `Numero di serie: ${device.serial}`,
+    `Versione hardware: ${device.hw ?? 'non indicata'}`,
+    `Memoria: ${device.used} usati, ${device.free} liberi, ${device.size} totali (blocco ${device.block})`,
+    `config.ini: ${configText.length} byte, versione ${c.version}, banco attivo ${c.activeBank + 1}`,
+    `Suoni assegnati ma mancanti: ${missing.join(', ') || 'nessuno'}`,
+    `File (${device.files.length}):`,
+    ...device.files.map(f => `  ${f.name}  ${f.size}`),
+  ].join('\n');
+  $('info').textContent = text;
+  // Serial number stays on screen only, not in the log to share.
+  log(text.split('\n').filter(l => !l.startsWith('Numero di serie')).join('\n'));
+  setStatus(`Collegata: Anima ${device.model}, ${device.build}`);
+}
+
+// Bytes stay between 32 and 254: the firmware can then read the whole file back.
+function generatedFile() {
+  const b = new Uint8Array(20480);
+  let x = 12345;
+  for (let i = 0; i < b.length; i++) { x = (x * 1103515245 + 12345) % 2147483648; b[i] = 32 + (x >> 8) % 223; }
+  return b;
+}
+
+async function doUpload() {
+  const generated = document.querySelector('[name=src]:checked').value === 'generated';
+  const name = $('name').value.trim().toUpperCase();
+  const pause = Number($('pause').value);
+  if (!/^[A-Z0-9_]{1,40}\.RAW$/.test(name)) throw new Error('Nome non valido: usa lettere, cifre e _, con estensione .RAW');
+  if (!(pause >= 0 && pause <= 100)) throw new Error('Pausa non valida: da 0 a 100 ms');
+  if (name !== TEST_NAME && device.files.some(f => f.name.toUpperCase() === name)) {
+    throw new Error(`${name} esiste già sulla spada: scegli un altro nome.`);
+  }
+  let bytes;
+  if (generated) bytes = generatedFile();
+  else {
+    const f = $('file').files[0];
+    if (!f) throw new Error('Scegli prima un file.');
+    if (!/\.raw$/i.test(f.name)) throw new Error('Serve un file .RAW.');
+    bytes = new Uint8Array(await f.arrayBuffer());
+    if (!bytes.length || bytes.length % 2) throw new Error('Il file non è un RAW a 16 bit valido.');
+  }
+  if (bytes.length + 65536 > device.free) throw new Error('Spazio libero insufficiente.');
+  if (!confirm(`Scrivo ${name} (${bytes.length} byte) nella memoria della spada?\nTienila disarmata e non staccare il cavo.`)) {
+    log('Caricamento annullato');
+    return;
+  }
+
+  let lock;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  try {
+    await command(`WR=${name},${bytes.length}`);
+    const ready = await link.inbox.line(5000, 'WR');
+    log(`< ${ready}`);
+    if (!ready.startsWith('OK, Write')) throw new Error(`Caricamento rifiutato: ${ready}`);
+    await sleep(100);
+    const start = performance.now();
+    for (let pos = 0; pos < bytes.length; pos += CHUNK) {
+      await link.write(bytes.subarray(pos, pos + CHUNK));
+      if (link.inbox.data.includes('ERROR')) break;       // the saber has already given up
+      if (pos % 2048 === 0) $('progress').value = pos / bytes.length;
+      if (pause) await sleep(pause);
+    }
+    const secs = (performance.now() - start) / 1000;
+    const result = await link.inbox.line(15000, 'fine caricamento');
+    log(`< ${result}  (${secs.toFixed(1)} s, ${(bytes.length / 1024 / secs).toFixed(1)} KB/s, pausa ${pause} ms, ${link.kind})`);
+    if (result !== 'OK, Write Complete') throw new Error(`Caricamento non riuscito: ${result}`);
+    $('progress').value = 1;
+    await sleep(2000);                                     // the firmware saves its settings now
+
+    let ok = true;
+    if (generated) {
+      await command(`RD?${name}`);
+      const back = await link.inbox.take(d => d.length >= bytes.length ? bytes.length : -1, 3000, 'rilettura');
+      const sent = dec.decode(bytes);
+      if (back === sent) log('Rilettura: contenuto identico');
+      else {
+        ok = false;
+        let i = 0;
+        while (back[i] === sent[i]) i++;
+        log(`Rilettura: DIVERSO dal byte ${i}`);
+      }
+      await link.inbox.drain();
+    }
+    await doRead();
+    const found = device.files.find(f => f.name === name);
+    if (found?.size !== bytes.length) { ok = false; log(`Nell'elenco: ${found ? found.size + ' byte' : 'file assente'}`); }
+    if (!ok) throw new Error('Il file sulla spada non corrisponde.');
+    setStatus(`Prova di caricamento riuscita: Anima ${device.model}`);
+    log('ESITO: caricamento riuscito');
+  } finally {
+    try { await lock?.release(); } catch {}
+  }
+}
+
+// ---------- interface ----------
+const setStatus = s => { $('status').textContent = s; };
+function refresh() {
+  $('connectSerial').disabled = busy || !!link || !navigator.serial;
+  $('connectUsb').disabled = busy || !!link || !navigator.usb;
+  $('disconnect').disabled = busy || !link;
+  $('read').disabled = busy || !link;
+  $('upload').disabled = busy || !link || !configText || !device;
+  $('saveConfig').disabled = !configText;
+}
+async function run(label, fn) {
+  if (busy) return;
+  busy = true;
+  setStatus(label);
+  refresh();
+  try { await fn(); }
+  catch (e) { log(`ERRORE ${e.name}: ${e.message}`); setStatus(`Errore: ${e.message}`); }
+  finally { busy = false; refresh(); }
+}
+const connect = open => run('Collegamento...', async () => {
+  link = await open();
+  device = null;
+  configText = '';
+  log(`Aperta con ${link.kind}`);
+  setStatus('Collegata. Ora premi "Leggi la spada".');
+});
+$('connectSerial').onclick = () => connect(openSerial);
+$('connectUsb').onclick = () => connect(openUsb);
+$('disconnect').onclick = () => run('Scollegamento...', async () => {
+  const l = link;
+  link = null;
+  await l.close();
+  log('Scollegata');
+  setStatus('Non collegata');
+});
+$('read').onclick = () => run('Lettura...', doRead);
+$('upload').onclick = () => run('Caricamento...', doUpload);
+$('saveConfig').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([configText], { type: 'application/octet-stream' }));
+  a.download = 'config.ini';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('log').textContent); $('copy').textContent = 'Copiato'; }
+  catch { getSelection().selectAllChildren($('log')); $('copy').textContent = 'Selezionato: copia a mano'; }
+  setTimeout(() => { $('copy').textContent = 'Copia il registro'; }, 2000);
+};
+addEventListener('beforeunload', e => { if (busy) e.preventDefault(); });
+
+log(navigator.userAgent);
+navigator.userAgentData?.getHighEntropyValues(['model', 'platformVersion', 'fullVersionList'])
+  .then(v => log(`${v.platform} ${v.platformVersion} ${v.model} ${(v.fullVersionList || []).map(b => `${b.brand} ${b.version}`).join(', ')}`))
+  .catch(() => {});
+log(`HTTPS: ${isSecureContext ? 'sì' : 'NO'}, Web Serial: ${navigator.serial ? 'sì' : 'no'}, WebUSB: ${navigator.usb ? 'sì' : 'no'}`);
+if (!navigator.serial && !navigator.usb) setStatus('Questo browser non può collegarsi alla spada. Usa Chrome su PC o Android.');
+refresh();
+</script>
+</body>
+</html>
