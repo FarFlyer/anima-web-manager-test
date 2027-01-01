@@ -48,9 +48,10 @@
   <h2>3. Carica un file di prova</h2>
   <p class="small"><b>Scrive nella memoria della spada.</b> Il file non viene assegnato a nessun effetto, ma non si può cancellare da solo: resta lì finché non si cancellano tutti i suoni. Prima leggi la spada e scarica config.ini.</p>
   <label><input type="radio" name="src" value="generated" checked> File generato da 20 KB, riletto e confrontato alla fine</label>
+  <label><input type="radio" name="src" value="big"> File generato da 430 KB, per misurare la velocità (non riletto)</label>
   <label><input type="radio" name="src" value="file"> File .RAW scelto da me <input type="file" id="file"></label>
   <label>Nome sulla spada<br><input type="text" id="name" value="TEST_WEB.RAW" autocomplete="off"></label>
-  <label>Pausa ogni 128 byte, in ms<br><input type="number" id="pause" value="12" min="0" max="100"></label>
+  <label>Pausa ogni 128 byte, in ms<br><input type="number" id="pause" value="12" min="2" max="100"></label>
   <button id="upload" disabled>Carica</button>
   <progress id="progress" value="0" max="1"></progress>
 </section>
@@ -226,7 +227,7 @@ const hexId = (v, p) => [v, p].map(n => n === undefined ? '????' : n.toString(16
 
 function lost(inbox, e) {
   if (link?.inbox === inbox) { link.close().catch(() => {}); link = null; device = null; }
-  inbox.fail(new Error(`Collegamento perso: ${e.message}`));
+  inbox.fail(new Error('Collegamento perso: la spada si è riavviata o il cavo si è staccato. Ricollega e leggi di nuovo.'));
   log(`Collegamento perso: ${e.message}`);
   setStatus('Collegamento perso');
   refresh();
@@ -316,24 +317,25 @@ async function doRead() {
 }
 
 // Bytes stay between 32 and 254: the firmware can then read the whole file back.
-function generatedFile() {
-  const b = new Uint8Array(20480);
+function generatedFile(size) {
+  const b = new Uint8Array(size);
   let x = 12345;
   for (let i = 0; i < b.length; i++) { x = (x * 1103515245 + 12345) % 2147483648; b[i] = 32 + (x >> 8) % 223; }
   return b;
 }
 
 async function doUpload() {
-  const generated = document.querySelector('[name=src]:checked').value === 'generated';
+  const source = document.querySelector('[name=src]:checked').value;
+  const generated = source === 'generated';   // small enough to read back before the watchdog fires
   const name = $('name').value.trim().toUpperCase();
   const pause = Number($('pause').value);
   if (!/^[A-Z0-9_]{1,40}\.RAW$/.test(name)) throw new Error('Nome non valido: usa lettere, cifre e _, con estensione .RAW');
-  if (!(pause >= 0 && pause <= 100)) throw new Error('Pausa non valida: da 0 a 100 ms');
+  if (!(pause >= 2 && pause <= 100)) throw new Error('Pausa non valida: da 2 a 100 ms. Senza pausa la spada si riavvia.');
   if (name !== TEST_NAME && device.files.some(f => f.name.toUpperCase() === name)) {
     throw new Error(`${name} esiste già sulla spada: scegli un altro nome.`);
   }
   let bytes;
-  if (generated) bytes = generatedFile();
+  if (source !== 'file') bytes = generatedFile(generated ? 20480 : 441000);
   else {
     const f = $('file').files[0];
     if (!f) throw new Error('Scegli prima un file.');
@@ -360,7 +362,7 @@ async function doUpload() {
       await link.write(bytes.subarray(pos, pos + CHUNK));
       if (link.inbox.data.includes('ERROR')) break;       // the saber has already given up
       if (pos % 2048 === 0) $('progress').value = pos / bytes.length;
-      if (pause) await sleep(pause);
+      await sleep(pause);
     }
     const secs = (performance.now() - start) / 1000;
     const result = await link.inbox.line(15000, 'fine caricamento');
