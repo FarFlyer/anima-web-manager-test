@@ -5,7 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#20150f">
-<link rel="icon" href="data:,">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Anima">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Anima Web Manager: design demo</title>
 <style>
 @font-face { font-family: "Source Serif 4"; src: url(fonts/source-serif-4-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
@@ -32,10 +38,13 @@
   --ok: #a3d9a5;
   --radius: 4px;
 
-  --strip: 44px;         /* demo strip, not part of the app */
-  --top: var(--strip);
-  --save: 60px;
-  --nav: 56px;
+  --strip: 0px;          /* demo strip on PC, not part of the app */
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --head: 44px;
+  --scene: clamp(108px, 16vh, 140px);  /* header and saber together */
+  --save: 56px;
+  --nav: 52px;
 
   /* written by the script from the color on screen */
   --c: 0 225 190; --h: 0 255 215; --core: 242 254 252; --i: 1; --on: 1;
@@ -44,7 +53,7 @@
 /* ------------------------------------------------------------------ base */
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; color-scheme: dark; scroll-padding: 170px 0 130px; background: var(--room); }
+html { -webkit-text-size-adjust: 100%; color-scheme: dark; scroll-padding: 150px 0 120px; background: var(--room); }
 body { margin: 0; padding-top: var(--strip); background: var(--room); color: var(--text); font: 400 16px/1.35 var(--sans); font-variant-numeric: lining-nums tabular-nums; word-spacing: .07em; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; font-weight: 400; }
 ul { list-style: none; }
@@ -72,9 +81,13 @@ svg { display: block; flex: none; }
 .link:hover { text-decoration-color: currentColor; }
 
 /* ------------------------------------------------------------ demo strip */
-.strip { position: fixed; z-index: 30; inset: 0 0 auto; height: var(--strip); display: flex; align-items: center; gap: 4px; padding: 0 12px; background: #101312; color: #d5dad8; font: 500 13px/1 system-ui, sans-serif; }
-.strip b { flex: 1; font-weight: 600; }
-.strip button, .strip label { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; cursor: pointer; }
+/* phone: a small button on the shelf under the saber. PC: a strip on top */
+.strip { position: fixed; z-index: 30; right: 0; top: calc(var(--scene) + var(--sat) - 40px); color: #d5dad8; font: 500 13px/1 system-ui, sans-serif; }
+.strip b { display: none; }
+#demoBtn { position: absolute; right: 0; top: 0; padding: 20px 12px 0 8px; font-size: 12px; color: #f5ebde; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
+.strip .opts { display: none; position: absolute; right: 8px; top: 46px; padding: 4px 12px; background: #101312; border-radius: 6px; box-shadow: 0 10px 30px rgb(0 0 0 / .6); white-space: nowrap; }
+.strip.open .opts { display: block; }
+.strip .opts button, .strip label { display: flex; align-items: center; gap: 8px; height: 44px; cursor: pointer; }
 .strip input { appearance: none; margin: 0; width: 34px; height: 20px; border-radius: 10px; background: #59615e; position: relative; cursor: pointer; }
 .strip input::after { content: ""; position: absolute; inset: 3px auto 3px 3px; width: 14px; border-radius: 50%; background: #fff; }
 .strip input:checked { background: #2f8f68; } .strip input:checked::after { left: 17px; }
@@ -118,42 +131,57 @@ svg { display: block; flex: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
 /* ------------------------------------------------------- phone structure */
-.app { padding-bottom: calc(var(--nav) + var(--save)); min-height: calc(100vh - var(--strip)); min-height: calc(100dvh - var(--strip)); }
-.hd { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 6px 0 16px; }
+.app { padding-bottom: calc(var(--nav) + var(--save) + var(--sab)); min-height: 100vh; min-height: 100dvh; }
+/* the header lies on the wall above the saber: one sticky scene */
+.hd { position: sticky; z-index: 12; top: 0; display: flex; align-items: center; gap: 5px; height: calc(var(--head) + var(--sat)); padding: var(--sat) 2px 0 16px; }
 .brand { font: 400 21px/1 var(--serif); }
 .brand span { display: none; }
-.dev { flex: 1; display: flex; align-items: baseline; gap: 6px; font-size: 15px; color: var(--soft); white-space: nowrap; }
+.dev { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; color: var(--soft); white-space: nowrap; }
 .dev b { font-weight: 700; color: var(--text); }
-.hd .quiet { padding: 0 8px; font-size: 15px; color: var(--soft); }
+.hd .quiet { display: none; padding: 0 8px; font-size: 15px; color: var(--soft); }
 .hd .quiet:hover { color: var(--text); }
-.hd .btn { border-color: var(--brass); color: var(--brass); padding: 0 14px; margin-right: 6px; }
-.lang { min-width: 44px; font-size: 15px; color: var(--soft); }
+.hd .btn { border-color: var(--brass); color: var(--brass); padding: 0 10px; min-height: 36px; position: relative; background: rgb(32 21 15 / .6); }
+.hd .btn::after { content: ""; position: absolute; inset: -5px 0; }
+.lang { min-width: 44px; font-size: 15px; color: var(--text); }
+.more { display: grid; place-items: center; }
 .about, .lang .full { display: none; }
+.menu { position: fixed; inset: calc(var(--head) + var(--sat)) 8px auto auto; margin: 0; padding: 4px 0; min-width: 210px; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 14px 40px rgb(0 0 0 / .65); }
+.menu button { display: block; width: 100%; min-height: 48px; padding: 0 16px; text-align: left; }
+.menu button:hover { background: var(--raised); }
+.menu button:focus-visible { outline-offset: -3px; }
+.menu .rule { border-top: 1px solid var(--line); }
 
-.stage { position: sticky; z-index: 10; top: var(--top); height: 112px; overflow: hidden; background:
+.stage { position: sticky; z-index: 10; top: 0; height: calc(var(--scene) + var(--sat)); margin-top: calc((var(--head) + var(--sat)) * -1); overflow: hidden; background:
   repeating-linear-gradient(90deg, transparent 0 71px, rgb(0 0 0 / .32) 71px 72px), linear-gradient(#2b1c14, #3a271b); }
-.amb { inset: 0; background: radial-gradient(58% 100% at 63% 42%, rgb(var(--h) / .5), rgb(var(--h) / .24) 45%, rgb(var(--h) / .07) 78%, transparent); }
-.saber { --hl: 96px; --bw: 13px; left: 16px; right: 18px; top: 42%; height: 0; }
+.amb { inset: 0; background: radial-gradient(58% 62% at 63% calc(100% - (var(--scene) - var(--head)) * .56), rgb(var(--h) / .5), rgb(var(--h) / .22) 45%, rgb(var(--h) / .06) 78%, transparent); }
+.saber { --hl: 96px; --bw: 13px; left: 16px; right: 18px; bottom: calc((var(--scene) - var(--head)) * .62); height: 0; }
 .peg { width: 9px; height: 15px; border-radius: 2px 2px 5px 5px; top: calc(var(--hl) * .075); background: linear-gradient(90deg, #8f6a33, #e8c07c 40%, #7a5826); box-shadow: 0 4px 5px rgb(0 0 0 / .5); }
 .p1 { left: calc(var(--hl) * .2); } .p2 { left: calc(var(--hl) * .7); }
-.floor { inset: auto 0 0; height: 26px; z-index: -1; border-top: 1px solid rgb(245 225 200 / .22); background:
+.floor { inset: auto 0 0; height: calc((var(--scene) - var(--head)) * .25); z-index: -1; border-top: 1px solid rgb(245 225 200 / .22); background:
   radial-gradient(46% 150% at 63% 0, rgb(var(--h) / calc(var(--i) * var(--on) * .7)), rgb(var(--h) / calc(var(--i) * var(--on) * .2)) 60%, transparent),
   linear-gradient(#6a4630, #3b2619); box-shadow: 0 -6px 10px rgb(0 0 0 / .3); }
 
-.view { position: relative; z-index: 1; padding: 0 16px 20px; max-width: 680px; margin: 0 auto; }
-.nav { position: fixed; z-index: 21; inset: auto 0 0; height: var(--nav); display: flex; background: var(--panel); border-top: 1px solid var(--line); color: var(--soft); }
+.view { position: relative; z-index: 1; padding: 0 16px 12px; max-width: 680px; margin: 0 auto; }
+.nav { position: fixed; z-index: 21; inset: auto 0 0; height: calc(var(--nav) + var(--sab)); padding-bottom: var(--sab); display: flex; background: var(--panel); border-top: 1px solid var(--line); color: var(--soft); }
 .nav button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 14px; }
 .nav button:hover { color: var(--text); }
 .nav button[aria-current] { color: #fff; box-shadow: inset 0 2px var(--brass); }
 .nav button:focus-visible { outline-offset: -4px; }
-.save { position: fixed; z-index: 20; inset: auto 0 var(--nav); height: var(--save); display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; background: var(--panel); border-top: 1px solid var(--line); }
+.save { position: fixed; z-index: 20; inset: auto 0 calc(var(--nav) + var(--sab)); height: var(--save); display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; background: var(--panel); border-top: 1px solid var(--line); }
+.save .btn { padding: 0 14px; }
 .save p { flex: 1; font: 400 18px/1.15 var(--serif); }
 .save small { display: block; font: 400 14px/1.2 var(--sans); color: var(--soft); }
 .save .done { color: var(--ok); }
 
 /* ---------------------------------------------------------------- colors */
-.banks { display: grid; grid-template-columns: repeat(8, 1fr); margin: 6px -12px 0; }
-.bank { position: relative; height: 56px; min-width: 42px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font: 400 18px/1 var(--serif); color: var(--soft); border-radius: var(--radius); }
+@media (max-width: 899px) {
+  .colors { display: flex; flex-direction: column; padding-bottom: 4px; min-height: calc(100vh - var(--scene) - var(--save) - var(--nav) - var(--sat) - var(--sab)); min-height: calc(100dvh - var(--scene) - var(--save) - var(--nav) - var(--sat) - var(--sab)); }
+  .colors .chans { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: space-evenly; }
+  .colors .chan { flex: 1 0 44px; max-height: 62px; }
+  .colors .file { display: none; }
+}
+.banks { display: grid; grid-template-columns: repeat(8, 1fr); margin: 4px -12px 0; }
+.bank { position: relative; min-height: 54px; min-width: 42px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font: 400 18px/1 var(--serif); color: var(--soft); border-radius: var(--radius); }
 .bank:hover { color: var(--text); }
 .bank[aria-pressed=true] { background: var(--raised); color: #fff; box-shadow: inset 0 0 0 1px var(--edge); }
 /* two small blades: main on top, swing and clash sharing the one below */
@@ -162,7 +190,7 @@ svg { display: block; flex: none; }
 .lines .m { grid-column: 1 / 3; --l: var(--m); } .lines .s { --l: var(--s); } .lines .k { --l: var(--k); }
 .bank .n { position: relative; }
 .bank.active .n::after { content: ""; position: absolute; top: 50%; left: 100%; margin: -3px 0 0 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--brass); }
-.bankbar { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 8px 0 4px; }
+.bankbar { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px 0 2px; }
 .bankbar h2 { font-size: 23px; }
 .bankbar p { color: var(--soft); font-size: 15px; line-height: 1.2; }
 .bankbar .is { color: var(--brass); }
@@ -172,22 +200,28 @@ svg { display: block; flex: none; }
 .tabs button:hover { color: var(--text); }
 .tabs button[aria-pressed=true] { color: #fff; box-shadow: 0 1px var(--text), inset 0 -2px var(--text); }
 
-.chans { padding: 4px 0 6px; }
-.chan { display: grid; grid-template-columns: 18px 1fr 54px; align-items: center; gap: 12px; height: 48px; }
+.chans { padding: 2px 0; }
+.chan { display: grid; grid-template-columns: 18px 1fr 54px; align-items: center; gap: 12px; min-height: 44px; }
 .chan label { font: 400 18px/1 var(--serif); }
+.chan label b { font-weight: 400; }
 .chan label span { display: none; }
 .r { --ch: #ff6a55; } .g { --ch: #63d17c; } .b { --ch: #6f9dff; } .w { --ch: #f5ebde; }
-input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; min-width: 0; height: 44px; margin: 0; cursor: pointer; touch-action: pan-y; background: linear-gradient(90deg, var(--ch) calc(10px + var(--p) * (100% - 20px)), #6a503d 0) center / 100% 3px no-repeat; border-radius: var(--radius); }
+input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; min-width: 0; height: 44px; margin: 0; cursor: pointer; touch-action: pan-y; background: linear-gradient(90deg, var(--ch) calc(10px + var(--p) * (100% - 20px)), #6a503d 0) center / 100% 3px no-repeat; border-radius: var(--radius); -webkit-user-select: none; user-select: none; }
+/* a finger has taken hold of the slider */
+.chan.held input[type=range] { background-size: 100% 7px; }
+.chan.held input[type=range]::-webkit-slider-thumb { background: linear-gradient(90deg, #e2b265, #fff3dc 45% 55%, #e2b265); box-shadow: 0 0 0 4px rgb(226 178 101 / .35), 0 2px 6px rgb(0 0 0 / .6); }
+.chan.held input[type=range]::-moz-range-thumb { background: #fff3dc; box-shadow: 0 0 0 4px rgb(226 178 101 / .35); }
+.chan.held input[type=number] { color: #fff; border-color: var(--brass); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 30px; border-radius: var(--radius); background: linear-gradient(90deg, #cfbfae, #f8f0e6 45% 55%, #cfbfae); box-shadow: 0 2px 6px rgb(0 0 0 / .6); }
 input[type=range]::-moz-range-thumb { width: 20px; height: 30px; border: 0; border-radius: var(--radius); background: #f5ebde; }
 input[type=number] { appearance: textfield; -moz-appearance: textfield; width: 100%; height: 44px; margin: 0; padding: 0; text-align: center; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; background: none; font: 400 20px/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
 input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 input[type=number]:hover { border-color: var(--text); }
 
-.acts { display: flex; gap: 8px; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .acts .btn { flex: 1 1 auto; padding: 0 10px; }
-@media (max-width: 480px) { .acts[data-count="3"] .ico { display: none; } }
-.status { min-height: 22px; margin-top: 6px; font-size: 15px; line-height: 20px; color: var(--soft); }
+@media (max-width: 480px) { .acts[data-count="3"] .ico { display: none; } .acts[data-count="3"] { gap: 6px; } .acts[data-count="3"] .btn { padding: 0 7px; font-size: 15px; } }
+.status { min-height: 20px; margin-top: 4px; font-size: 15px; line-height: 20px; color: var(--soft); }
 .file { display: flex; align-items: center; gap: 4px 20px; margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--line); font-size: 15px; }
 .file > span { flex: 1; color: var(--soft); }
 .file .link { font-size: 15px; }
@@ -242,30 +276,32 @@ input[type=number]:hover { border-color: var(--text); }
 .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--brass); }
 
 /* --------------------------------------------------------------- connect */
-.connect { padding-top: 26px; }
+.connect { padding-top: 22px; padding-bottom: calc(16px + var(--sab)); }
+.connect .install { display: flex; width: 100%; margin: -8px 0 20px; min-height: 48px; }
 .connect h2 { font-size: 34px; }
 .connect > p:not(.unofficial) { margin: 10px 0 22px; font-size: 18px; color: var(--soft); }
 .connect .go { width: 100%; min-height: 56px; font-size: 19px; }
-.connect .row { justify-content: space-between; margin: 10px 0 24px; gap: 0 20px; }
+.connect .row { justify-content: space-between; margin: 10px 0 20px; gap: 0 20px; }
 .needs { border-top: 1px solid var(--line); }
 .needs li { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 9px 0; border-bottom: 1px solid var(--line); line-height: 1.25; }
 .needs .ico { color: var(--brass); width: 26px; height: 26px; }
 .needs small { display: block; font-size: 15px; color: var(--soft); }
 .unofficial { margin-top: 18px; font-size: 14px; color: var(--soft); }
 [data-view=connect] { --save: 0px; --nav: 0px; }
-[data-view=connect] .nav button, [data-view=connect] .save, [data-view=connect] .dev, [data-view=connect] .hd .quiet, [data-view=connect] .hd .btn { display: none; }
+[data-view=connect] .nav button, [data-view=connect] .save, [data-view=connect] .dev, [data-view=connect] .hd .quiet, [data-view=connect] .hd .btn, [data-view=connect] .more { display: none; }
 [data-view=connect] .nav { border: 0; }
 [data-view=connect] .brand { flex: 1; } [data-view=connect] .brand span { display: inline; }
-[data-view=connect] .stage { position: relative; top: 0; height: 150px; }
-[data-view=sounds] .stage, [data-view=advanced] .stage { position: relative; top: 0; height: 84px; }
-[data-view=sounds] .floor, [data-view=advanced] .floor { height: 18px; }
+[data-view=connect] { --scene: clamp(130px, 24vh, 190px); }
+[data-view=connect] .hd { padding-right: 8px; }
+[data-view=sounds], [data-view=advanced] { --scene: 108px; }
+@media (max-width: 899px) { [data-view]:not([data-view=colors]) :is(.hd, .stage) { position: relative; } .app { position: relative; } [data-view]:not([data-view=colors]) .strip { position: absolute; } }
 [data-view=advanced], [data-view=sounds][data-link=off] { --save: 0px; }
 [data-view=advanced] .save, [data-view=sounds][data-link=off] .save { display: none; }
 /* without a lit blade the room has only a warm lamp */
 .stage::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: calc(1 - var(--on) * .999); transition: opacity .35s; background: radial-gradient(50% 85% at 50% 0, rgb(255 205 140 / .22), rgb(255 205 140 / .08) 55%, transparent); }
 
 /* --------------------------------------------------- notices and dialogs */
-.notice { position: fixed; z-index: 25; inset: calc(var(--top) + 8px) 8px auto; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; padding: 12px 4px 12px 14px; background: var(--error-bg); border: 1px solid #c96a58; border-radius: var(--radius); box-shadow: 0 10px 30px rgb(0 0 0 / .55); }
+.notice { position: fixed; z-index: 35; inset: calc(var(--sat) + 8px) 8px auto; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; padding: 12px 4px 12px 14px; background: var(--error-bg); border: 1px solid #c96a58; border-radius: var(--radius); box-shadow: 0 10px 30px rgb(0 0 0 / .55); }
 .notice > .ico { color: var(--error); }
 .notice h3 { font-size: 18px; }
 .notice p { grid-column: 2; line-height: 1.3; }
@@ -286,22 +322,28 @@ dialog .foot .btn { flex: 1; min-height: 48px; }
 /* ------------------------------------------------------------------- PC */
 @media (min-width: 900px) {
   html { scroll-padding: 0; }
+  :root { --strip: 44px; --sat: 0px; --sab: 0px; }
+  .strip { inset: 0 0 auto; height: var(--strip); display: flex; align-items: center; padding: 0 12px; background: #101312; }
+  .strip b { display: block; flex: 1; font-weight: 600; } #demoBtn { display: none; }
+  .strip .opts, .strip.open .opts { position: static; display: flex; gap: 20px; padding: 0; box-shadow: none; }
+  .more { display: none; } .hd .quiet { display: block; }
   .app { display: grid; grid-template: "hd stage main" auto "nav stage main" 1fr "nav stage save" 84px / 220px minmax(300px, 1fr) minmax(0, 640px); height: calc(100vh - var(--strip)); min-height: 560px; padding: 0 max(40px, 50vw - 640px) 0 0; overflow: hidden; position: relative; }
   [data-view=sounds], [data-view=advanced] { grid-template-columns: 220px 150px minmax(0, 1fr); }
   .hd { grid-area: hd; height: auto; flex-direction: column; align-items: flex-start; padding: 36px 0 20px 40px; gap: 10px; }
   .brand { font-size: 25px; line-height: 1.15; } .brand span, [data-view=connect] .brand span { display: block; }
   .dev { flex: none; font-size: 16px; }
+  .bank { min-height: 0; }
   .hd .quiet { padding: 0; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; text-align: left; }
-  .hd { position: static; }
+  .app .hd { position: static; }
   .lang { position: absolute; z-index: 2; left: 40px; bottom: 34px; text-align: left; font-size: 16px; color: #e0cdb8; }
   .lang .short { display: none; } .lang .full { display: inline; }
-  .hd .btn { margin: 2px 0 0; }
+  .hd .btn { margin: 2px 0 0; min-height: 44px; }
   .nav { grid-area: nav; position: static; z-index: 1; height: auto; flex-direction: column; background: none; border: 0; padding-left: 26px; }
   .nav button { flex: none; height: 50px; flex-direction: row; justify-content: flex-start; gap: 10px; padding-left: 14px; font: 400 19px/1 var(--serif); }
   .nav button[aria-current] { box-shadow: inset 2px 0 var(--brass); }
   .about { display: block; margin-top: auto; padding: 0 0 18px 14px; font-size: 15px; color: #e0cdb8; position: relative; z-index: 2; }
 
-  .app .stage { grid-area: stage; position: relative; z-index: 0; top: 0; height: auto; overflow: visible; background: none; }
+  .app .stage { grid-area: stage; position: relative; z-index: 0; top: 0; height: auto; margin: 0; overflow: visible; background: none; }
   .amb { inset: 0 calc(50% - 300px); background: radial-gradient(50% 58% at 50% 36%, rgb(var(--h) / .4), rgb(var(--h) / .17) 42%, rgb(var(--h) / .05) 72%, transparent); }
   [data-view=sounds] .amb, [data-view=advanced] .amb { inset: 0 calc(50% - 190px); }
   .stage::after { inset: 0 calc(50% - 320px); }
@@ -327,8 +369,8 @@ dialog .foot .btn { flex: 1; min-height: 48px; }
   .bankbar h2 { font-size: 33px; } .bankbar p { font-size: 17px; margin-top: 2px; }
   .tabs button { min-height: 50px; font-size: 21px; }
   .chans { padding: 10px 0 12px; }
-  .chan { grid-template-columns: 60px 1fr 70px; gap: 20px; height: 54px; }
-  .chan label span { display: inline; }
+  .chan { grid-template-columns: 62px 1fr 70px; gap: 20px; height: 54px; }
+  .chan label span { display: inline; } .chan label b { display: none; }
   input[type=number] { font-size: 23px; }
   .acts { gap: 8px; } .acts .btn { flex: none; min-height: 48px; padding: 0 22px; }
   .status { margin-top: 8px; }
@@ -356,31 +398,49 @@ dialog .foot .btn { flex: 1; min-height: 48px; }
   .bank { height: 66px; } .bankbar { margin: 8px 0 4px; } .bankbar h2 { font-size: 27px; }
   .tabs button { min-height: 46px; } .chan { height: 46px; } .chans { padding: 6px 0; }
 }
-/* phone held sideways */
+@media (max-width: 899px) {
+  .hd { padding-left: max(16px, env(safe-area-inset-left)); } .view { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+}
+/* very narrow, as with the largest system font: two rows of banks, and the page scrolls */
+@media (max-width: 350px) {
+  .banks { grid-template-columns: repeat(4, 1fr); }
+  .bankbar { flex-wrap: wrap; } .tabs button { font-size: 17px; }
+  .save { padding: 0 8px 0 12px; } .save .btn { padding: 0 10px; } .save p { font-size: 16px; }
+}
+/* phone held sideways: save and navigation share one row */
 @media (max-width: 899px) and (max-height: 520px) {
-  .app { --nav: 0px; }
-  .nav { position: relative; height: 44px; } .nav button { flex-direction: row; gap: 8px; }
-  .stage { height: 76px; } .floor { height: 16px; }
-  [data-view=connect] .stage { height: 90px; }
+  .app { --save: 0px; --scene: 96px; }
+  .nav { right: 50%; } .nav button { flex-direction: row; gap: 6px; }
+  .save { inset: auto 0 0 50%; height: calc(var(--nav) + var(--sab)); padding-bottom: var(--sab); }
 }
 </style>
 </head>
 <body>
-<div class="strip">
-  <b>Demo</b>
-  <button id="demoError">Show an error</button>
-  <label><input type="checkbox" role="switch" id="demoLink" checked> Saber connected</label>
-</div>
-
 <div class="app" data-view="colors" data-link="on">
+  <div class="strip" id="strip">
+    <b>Demo</b>
+    <button id="demoBtn" aria-expanded="false" aria-controls="demoOpts">Demo</button>
+    <div class="opts" id="demoOpts">
+      <button id="demoError">Show an error</button>
+      <label><input type="checkbox" role="switch" id="demoLink" checked> Saber connected</label>
+    </div>
+  </div>
+
   <header class="hd">
     <h1 class="brand">Anima <span>Web Manager</span></h1>
     <div class="dev" data-when="on"><b>NXT_1.4.0</b> HW 4</div>
     <div class="dev" data-when="off">No saber</div>
-    <button class="lang" aria-label="Language: English" data-demo="The language menu opens here."><span class="short">EN</span><span class="full">English</span></button>
+    <button class="lang" id="lang" aria-label="Language"><span class="short" id="langShort">EN</span><span class="full" id="langFull">English</span></button>
     <button class="quiet" data-when="on" data-do="disconnect">Disconnect</button>
     <button class="btn" data-when="off" data-do="connect">Connect</button>
+    <button class="more" popovertarget="menu" aria-label="Menu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3" d="M12 5v.01M12 12v.01M12 19v.01"/></svg></button>
   </header>
+  <div class="menu" id="menu" popover>
+    <button data-demo="Demo: no file is written.">Save to file</button>
+    <button data-demo="Demo: the file picker opens here.">Open file</button>
+    <button class="rule" data-install hidden>Install app</button>
+    <button class="rule" data-when="on" data-do="disconnect">Disconnect</button>
+  </div>
 
   <nav class="nav" aria-label="Sections">
     <button data-go="colors"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500s6 6.300 6 10.700a6 6 0 0 1-12 0C6 9.800 12 3.500 12 3.500zM9 14.500a3 3 0 0 0 3 3"/></svg>Colors</button>
@@ -415,6 +475,7 @@ dialog .foot .btn { flex: 1; min-height: 48px; }
       <p>Choose the colors and sounds of your saber from this page, with a USB cable.</p>
       <button class="btn go" data-do="connect"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3"/></svg>Connect saber</button>
       <div class="row"><button class="link" data-do="offline">Work without a saber</button><button class="link" data-do="offline">Open a settings file</button></div>
+      <button class="btn install" data-install hidden>Install app</button>
       <ul class="needs">
         <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M7 6a8 8 0 1 0 10 0"/></svg><span>Saber on and disarmed<small>The blade must be off.</small></span></li>
         <li><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V4M9.500 6.500 12 3.500l2.500 3M12 17l-5-3v-3M12 14l5-3V8"/><circle cx="7" cy="9.500" r="1.500"/><path d="M15.500 5h3v3h-3z"/></svg><span>A USB data cable<small>Some cables only charge: if nothing appears, try another.</small></span></li>
@@ -564,6 +625,39 @@ HW Version: 4
     return `<details ${e === 'Power on' ? 'open' : ''}><summary>${e}<span>${own.length ? own.length + ' of 16' : 'None'}</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><ul>${
       own.map(f => `<li>${f.name}<button aria-label="Remove ${f.name} from ${e}">${X}</button></li>`).join('')}</ul><button class="link">Add a sound</button></details>`; }).join('');
 
+  // ---- demo texts in Italian, to check that the longer labels fit
+  const IT = {
+    'Red': 'Rosso', 'Green': 'Verde', 'Blue': 'Blu', 'White': 'Bianco', 'Connect': 'Collega', 'Disconnect': 'Scollega', 'No saber': 'Senza spada', 'Colors': 'Colori', 'Sounds': 'Suoni', 'Advanced': 'Avanzate', 'Unofficial project': 'Progetto non ufficiale',
+    'Save to file': 'Salva su file', 'Open file': 'Apri file', 'Settings file': 'File delle impostazioni', 'Install app': 'Installa app',
+    'Set up your saber': 'Prepara la spada', 'Choose the colors and sounds of your saber from this page, with a USB cable.': 'Scegli i colori e i suoni della spada da questa pagina, con un cavo USB.',
+    'Connect saber': 'Collega la spada', 'Work without a saber': 'Lavora senza spada', 'Open a settings file': 'Apri un file', 'Saber on and disarmed': 'Spada accesa e disarmata', 'The blade must be off.': 'La lama deve essere spenta.',
+    'A USB data cable': 'Un cavo USB per dati', 'Some cables only charge: if nothing appears, try another.': 'Alcuni cavi caricano soltanto: se non compare nulla, provane un altro.',
+    'Set as active': 'Imposta come attivo', 'Main': 'Principale', 'Preview': 'Anteprima', 'Copy from main': 'Copia dal principale', 'Turn off': 'Spegni', 'Discard': 'Annulla', 'Save': 'Salva', 'Only on this page': 'Non sulla spada',
+    'Active on the saber': 'Attivo sulla spada', 'Active bank': 'Banco attivo', 'No changes': 'Nessuna modifica', 'Saved': 'Salvato', '1 change': '1 modifica',
+    'The saber changes only when you press Preview.': 'La spada cambia solo con Anteprima.', 'Main color copied to swing.': 'Colore principale copiato.', 'Blade off.': 'Lama spenta.', 'Changes discarded.': 'Modifiche annullate.',
+    'Demo: no file is written.': 'Demo: nessun file viene scritto.', 'Demo: the file picker opens here.': 'Demo: qui si sceglie il file.', 'main': 'principale',
+    'Connect the saber to see its sounds': 'Collega la spada per vedere i suoni', 'Sounds stay on the saber, so they cannot be changed without it. Colors can.': 'I suoni stanno sulla spada: senza, puoi cambiare solo i colori.',
+    '5.9 MB used': '5,9 MB usati', '9.7 MB free': '9,7 MB liberi', 'Add files': 'Aggiungi file', 'Auto-assign': 'Assegna in automatico', '2 sounds need your attention. Add those files again.': '2 suoni da sistemare. Aggiungi di nuovo quei file.',
+    'Files': 'File', 'Effects': 'Effetti', 'Power on': 'Accensione', 'Power off': 'Spegnimento', 'None': 'Nessuno', 'Add a sound': 'Aggiungi un suono', 'Not assigned': 'Non assegnato', 'Needed by the saber': 'Necessario alla spada',
+    'Missing. Smooth swing B needs it.': 'Manca. Serve a Smooth swing B.', 'Not complete. The upload was interrupted.': 'Incompleto. Caricamento interrotto.',
+    'Sounds cannot be copied from the saber. Before erasing, make sure you have your own files.': 'I suoni non si possono copiare dalla spada. Prima di cancellare, controlla di avere i tuoi file.', 'Erase all sounds': 'Cancella tutti i suoni',
+    'Factory restore': 'Ripristino di fabbrica', 'Erases everything and puts back the original colors and sounds. It takes about 5 minutes.': 'Cancella tutto e rimette i colori e i suoni originali. Servono circa 5 minuti.', 'Restore the saber': 'Ripristina la spada',
+    'Saber configuration': 'Configurazione della spada', 'Download config.ini as it is on the saber. Keep it as a copy before big changes.': 'Scarica config.ini com\'è sulla spada. Tienilo come copia prima di grandi modifiche.', 'Download config.ini': 'Scarica config.ini',
+    'Terminal': 'Terminale', 'Commands act on the saber at once. There is no undo.': 'I comandi agiscono subito sulla spada. Non si può annullare.', 'Send': 'Invia', 'Log': 'Registro', 'Show details': 'Mostra dettagli', 'Save log': 'Salva registro',
+    'The saber stopped answering': 'La spada non risponde più', 'Turn it off and on, then connect it again. Your 2 changes are safe on this page.': 'Spegnila, riaccendila e collegala di nuovo. Le tue 2 modifiche sono ancora qui.', 'Connect again': 'Collega di nuovo',
+    'Erase all sounds?': 'Cancellare tutti i suoni?', 'All 31 files will be removed from the saber. They cannot be recovered from it, so you will need your own copies.': 'Tutti i 31 file saranno tolti dalla spada. Non si potranno recuperare: ti serviranno le tue copie.',
+    'Download config.ini first': 'Scarica prima config.ini', 'Cancel': 'Annulla', 'Erase all': 'Cancella tutto', 'Uploading sounds': 'Caricamento dei suoni', 'About 2 minutes left': 'Circa 2 minuti rimasti', 'Keep this page open and the cable connected.': 'Tieni aperta la pagina e collegato il cavo.',
+    'Stop after this file': 'Ferma dopo questo file', 'Stopping after this file': 'Mi fermo dopo questo file' };
+  let italian = false;
+  const t = s => !italian ? s : IT[s] || s.replace(/^Bank (\d) is active$/, 'Attivo: banco $1').replace(/^Bank /, 'Banco ').replace(/^(\d+) changes$/, '$1 modifiche').replace(/^(\d+) of (\d+)$/, '$1 di $2')
+    .replace(/^Showing bank (\d), (\w+), on the saber\.$/, (_, n, r) => `Sulla spada: banco ${n}, ${IT[r] || r}.`);
+  function translate() {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, n => n.parentElement.closest('script, pre, .strip, .brand, #lang, #count, #bankName, #bankInfo, #status, #upPct, #upCount, #upStop, .n') || !n.data.trim() ? 2 : 1);
+    for (let n; (n = w.nextNode());) { n.en ??= n.data; n.data = n.en.replace(n.en.trim(), () => t(n.en.trim())); }
+    document.documentElement.lang = italian ? 'it' : 'en';
+    $('langShort').textContent = italian ? 'IT' : 'EN'; $('langFull').textContent = italian ? 'Italiano' : 'English';
+  }
+
   // ---- color on screen
   const screen = c => [0, 1, 2].map(i => Math.min(255, c[i] + c[3]));
   const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -581,8 +675,71 @@ HW Version: 4
     root.toggleAttribute('data-dark', !max);
   }
 
+  /* Makes a native range input safe on a touch screen.
+     - A tap or a vertical drag never changes the value; the page scrolls as usual.
+     - A clearly horizontal drag changes it, starting from the current value.
+     - Mouse, keyboard and screen readers keep the native behaviour.
+     The element also needs touch-action: pan-y. Listeners get normal 'input' and 'change' events.
+     Attach it before any other 'input' listener. Returns a function that removes it. */
+  function touchSafeRange(input, onHold = () => {}) {
+    const THRESHOLD = 8, RATIO = 1.5, THUMB = 20;
+    let drag = null, kept = input.value, guardUntil = 0, own = false, realMouse = false;
+    const set = value => {
+      input.value = value;
+      if (input.value === kept) return;
+      kept = input.value;
+      own = true; input.dispatchEvent(new Event('input', { bubbles: true })); own = false;
+    };
+    const down = e => {
+      realMouse = e.pointerType === 'mouse';
+      if (realMouse) { guardUntil = 0; return; }
+      if (drag) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: +input.value, state: 'waiting' };
+    };
+    const move = e => {
+      if (!drag || e.pointerId !== drag.id || drag.state === 'ignored') return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (drag.state === 'waiting') {
+        if (Math.hypot(dx, dy) < THRESHOLD) return;
+        if (Math.abs(dx) < Math.abs(dy) * RATIO) { drag.state = 'ignored'; return; }
+        drag.state = 'held'; drag.x = e.clientX;   // start here, without a jump
+        onHold(true);
+        return;
+      }
+      set(Math.round(drag.start + dx / (input.clientWidth - THUMB) * (input.max - input.min)));
+    };
+    const end = e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { state, start } = drag;
+      drag = null;
+      if (state !== 'held') return;
+      if (e.type === 'pointercancel') set(start);
+      own = true; input.dispatchEvent(new Event('change', { bubbles: true })); own = false;
+      onHold(false);
+    };
+    // Touch events, because while the page scrolls the browser sends no pointer events for a second finger.
+    const touch = e => {
+      if (e.type === 'touchstart') { if (guardUntil !== Infinity) kept = input.value; guardUntil = Infinity; }
+      else if (!e.targetTouches.length) guardUntil = performance.now() + 700;   // mouse events may follow a tap
+    };
+    // a mouse press without a mouse behind it is the browser's copy of a tap
+    const press = () => {
+      if (!realMouse && performance.now() >= guardUntil) { kept = input.value; guardUntil = performance.now() + 700; }
+      realMouse = false;
+    };
+    // whatever the browser itself does to the value during a touch is undone before anyone sees it
+    const guard = e => {
+      if (own || performance.now() >= guardUntil) return;
+      e.stopImmediatePropagation();
+      input.value = kept;
+    };
+    const on = { pointerdown: down, pointermove: move, pointerup: end, pointercancel: end, touchstart: touch, touchend: touch, touchcancel: touch, mousedown: press, input: guard, change: guard };
+    for (const k in on) input.addEventListener(k, on[k], { capture: true, passive: true });
+    return () => { for (const k in on) input.removeEventListener(k, on[k], true); };
+  }
+
   // ---- colors screen
-  const say = t => { $('status').textContent = t; };
+  const say = s => { $('status').textContent = t(s); };
   const idle = () => say(linked ? 'The saber changes only when you press Preview.' : '');
   draft.banks.forEach((_, i) => {
     const b = document.createElement('button');
@@ -594,10 +751,11 @@ HW Version: 4
   CH.forEach(([k, l, rest], i) => {
     const d = document.createElement('div');
     d.className = 'chan ' + k;
-    d.innerHTML = `<label for="n-${k}">${l}<span>${rest}</span></label>
+    d.innerHTML = `<label for="n-${k}"><b>${l}</b><span>${l + rest}</span></label>
       <input type="range" min="0" max="255" aria-label="${l + rest}"><input type="number" id="n-${k}" min="0" max="255" inputmode="numeric">`;
     const [range, num] = d.querySelectorAll('input');
     const set = v => { draft.banks[current][role][i] = Math.max(0, Math.min(255, Math.round(+v) || 0)); lit = true; justSaved = false; render(); };
+    touchSafeRange(range, held => d.classList.toggle('held', held));
     range.oninput = () => set(range.value);
     num.oninput = () => { if (num.value !== '') set(num.value); };
     num.onblur = () => render();
@@ -636,8 +794,8 @@ HW Version: 4
       if (document.activeElement !== num || (num.value !== '' && +num.value !== raw[n])) num.value = raw[n];
     });
     const isActive = current === draft.active;
-    $('bankName').textContent = `Bank ${current + 1}`;
-    $('bankInfo').textContent = isActive ? (linked ? 'Active on the saber' : 'Active bank') : `Bank ${draft.active + 1} is active`;
+    $('bankName').textContent = t(`Bank ${current + 1}`);
+    $('bankInfo').textContent = t(isActive ? (linked ? 'Active on the saber' : 'Active bank') : `Bank ${draft.active + 1} is active`);
     $('bankInfo').classList.toggle('is', isActive);
     $('setActive').style.visibility = isActive ? 'hidden' : '';
     $('copy').hidden = role !== 'swing';
@@ -645,7 +803,7 @@ HW Version: 4
     const acts = document.querySelector('.acts');
     acts.dataset.count = role === 'swing' ? 3 : 2; acts.hidden = $('status').hidden = !linked && role !== 'swing';
     const n = changes();
-    $('count').textContent = n ? (n === 1 ? '1 change' : n + ' changes') : justSaved ? 'Saved' : 'No changes';
+    $('count').textContent = t(n ? (n === 1 ? '1 change' : n + ' changes') : justSaved ? 'Saved' : 'No changes');
     $('count').className = !n && justSaved ? 'done' : '';
     $('save').disabled = $('discard').disabled = !n;
     $('onlyHere').hidden = linked || !n;
@@ -663,12 +821,12 @@ HW Version: 4
   function go(v) { view = v; lit = v !== 'connect'; render(); scrollTo(0, 0); document.querySelector('main').scrollTop = 0; }
   let timer;
   function upload() {
-    let p = 38; const d = $('upload'); $('upStop').disabled = false; $('upStop').textContent = 'Stop after this file';
-    const show = () => { $('upBar').style.setProperty('--v', p + '%'); $('upBar').setAttribute('aria-valuenow', p); $('upPct').textContent = p + '%'; $('upCount').textContent = `${Math.min(12, 1 + Math.floor(p / 8.4))} of 12`; };
+    let p = 38; const d = $('upload'); $('upStop').disabled = false; $('upStop').textContent = t('Stop after this file');
+    const show = () => { $('upBar').style.setProperty('--v', p + '%'); $('upBar').setAttribute('aria-valuenow', p); $('upPct').textContent = p + '%'; $('upCount').textContent = t(`${Math.min(12, 1 + Math.floor(p / 8.4))} of 12`); };
     show(); d.showModal(); clearInterval(timer);
     timer = setInterval(() => { if ((p += 2) > 100 || !d.open) { clearInterval(timer); d.close(); } else show(); }, 400);
   }
-  $('upStop').onclick = e => { e.target.disabled = true; e.target.textContent = 'Stopping after this file'; setTimeout(() => $('upload').close(), 1500); };
+  $('upStop').onclick = e => { e.target.disabled = true; e.target.textContent = t('Stopping after this file'); setTimeout(() => $('upload').close(), 1500); };
   const DO = {
     connect() { linked = true; $('notice').hidden = true; if (view === 'connect') { go('colors'); ignite(); } idle(); render(); },
     disconnect() { linked = false; idle(); go('connect'); },
@@ -680,9 +838,21 @@ HW Version: 4
   all('[data-go]', b => b.onclick = () => { location.hash = b.dataset.go; go(b.dataset.go); });
   all('#panes button', b => b.onclick = () => { all('#panes button', x => x.setAttribute('aria-pressed', x === b)); all('.pane', p => { p.hidden = p.id !== 'pane-' + b.dataset.pane; }); });
   $('demoLink').onchange = e => { linked = e.target.checked; idle(); render(); };
-  $('demoError').onclick = () => { $('notice').hidden = false; };
+  $('demoError').onclick = () => { $('notice').hidden = false; strip(false); };
+  const strip = open => { $('strip').classList.toggle('open', open); $('demoBtn').setAttribute('aria-expanded', open); };
+  $('demoBtn').onclick = () => strip(!$('strip').classList.contains('open'));
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.strip')) strip(false); });
+  $('lang').onclick = () => { italian = !italian; translate(); idle(); render(); };
+  $('menu').addEventListener('click', e => { if (e.target.closest('button')) $('menu').hidePopover(); });
 
-  // #connect #colors #sounds #advanced open a screen; #confirm #upload #error show the overlays
+  // ---- installation: the button appears only when the browser allows it
+  let installer = null;
+  const offer = e => { installer = e; all('[data-install]', b => { b.hidden = !e; }); };
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer(e); });
+  addEventListener('appinstalled', () => offer(null));
+  all('[data-install]', b => b.onclick = async () => { const e = installer; offer(null); await e.prompt(); });
+
+  // ?it starts in Italian. #connect #colors #sounds #advanced open a screen; #confirm #upload #error show the overlays
   function open() {
     const h = location.hash.slice(1);
     if (['connect', 'colors', 'sounds', 'advanced'].includes(h)) { if (h === 'connect') linked = false; go(h); }
@@ -690,6 +860,7 @@ HW Version: 4
     else { render(); if (h === 'error') $('notice').hidden = false; }
   }
   addEventListener('hashchange', open);
+  if (location.search === '?it') { italian = true; translate(); }
   idle(); open();
 })();
 </script>
