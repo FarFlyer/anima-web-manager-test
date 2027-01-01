@@ -45,6 +45,12 @@
 </section>
 
 <section>
+  <h2>2b. Prova di lettura</h2>
+  <p class="small">Ripete la lettura circa 30 volte e conta gli errori. Non scrive nulla. Dura meno di un minuto: tieni la pagina in primo piano.</p>
+  <button id="stress" disabled>Avvia la prova di lettura</button>
+</section>
+
+<section>
   <h2>3. Carica un file di prova</h2>
   <p class="small"><b>Scrive nella memoria della spada.</b> Il file non viene assegnato a nessun effetto, ma non si può cancellare da solo: resta lì finché non si cancellano tutti i suoni. Prima leggi la spada e scarica config.ini.</p>
   <label><input type="radio" name="src" value="generated" checked> File generato da 20 KB, riletto e confrontato alla fine</label>
@@ -207,19 +213,24 @@ async function openUsb() {
       p.catch(() => {});                 // failures are handled when the promise is awaited
       return p;
     };
+    const queue = [];
+    const stats = { transfers: 0 };
+    let depth = 64;
+    const fill = () => { while (queue.length < depth && !closing) queue.push(request()); };
     (async () => {
       try {
-        const queue = Array.from({ length: 64 }, request);
         while (!closing) {
+          fill();
           const r = await queue.shift();
+          stats.transfers++;
           if (r.status === 'stall') await dev.clearHalt('in', epIn.endpointNumber);
           else if (r.data?.byteLength) inbox.push(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength));
-          queue.push(request());
         }
       } catch (e) { if (!closing) lost(inbox, e); }
     })();
     return {
-      kind: 'WebUSB', inbox,
+      kind: 'WebUSB', inbox, stats,
+      setDepth(n) { depth = n; fill(); },
       async write(b) {
         const r = await dev.transferOut(epOut.endpointNumber, b);
         if (r.status !== 'ok') throw new Error(`Scrittura USB: ${r.status}`);
@@ -287,10 +298,29 @@ function endOfJson(d) {
   return -1;
 }
 
+// The saber may silently drop bytes of RD? answers, and the rest can still be valid JSON.
+// A configuration is accepted only when two reads are identical.
 async function readConfig() {
+  const seen = new Set();
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    let text;
+    try { text = await readConfigOnce(); }
+    catch (e) {
+      if (!link) throw e;
+      log(`  lettura ${attempt} scartata: ${e.message.slice(0, 90)}`);
+      await link.inbox.drain();
+      continue;
+    }
+    if (seen.has(text)) { log(`config.ini confermato dopo ${attempt} letture`); return text; }
+    seen.add(text);
+  }
+  throw new Error('config.ini: nessuna coppia di letture uguali in 8 tentativi.');
+}
+
+async function readConfigOnce() {
   const start = performance.now();
   await command('RD?config.ini');
-  const raw = await link.inbox.take(endOfJson, 5000, 'config.ini');
+  const raw = await link.inbox.take(endOfJson, 1500, 'config.ini');
   const ms = Math.round(performance.now() - start);
   const tail = await link.inbox.drain();
   const from = raw.indexOf('{');
@@ -298,6 +328,84 @@ async function readConfig() {
   const text = raw.slice(from);
   JSON.parse(text);
   return text;
+}
+
+// Reads until the expected length arrives or the saber stays silent.
+async function readUntilQuiet(length, quietMs) {
+  while (link.inbox.data.length < length && await link.inbox.more(quietMs));
+  const out = link.inbox.data;
+  link.inbox.data = '';
+  return out;
+}
+
+async function doStress() {
+  const ROUNDS = 8;
+  const depths = link.setDepth ? [64, 1024, 4000] : [0];
+  const summary = [];
+  const vLengths = [];
+  for (let i = 0; i < ROUNDS; i++) {
+    await command('V');
+    vLengths.push((await readUntilQuiet(Infinity, 500)).length);
+  }
+  summary.push(`V: lunghezze ${[...new Set(vLengths)].join(', ')} su ${ROUNDS} letture`);
+  const results = [];
+  for (const depth of depths) {
+    if (depth) {
+      const t = performance.now();
+      link.setDepth(depth);
+      await sleep(1000);
+      log(`Coda ${depth} pronta (${Math.round(performance.now() - t)} ms)`);
+    }
+    for (let i = 0; i < ROUNDS; i++) {
+      setStatus(`Prova di lettura: coda ${depth}, ${i + 1} di ${ROUNDS}`);
+      const before = link.stats?.transfers;
+      await command('RD?config.ini');
+      const data = await readUntilQuiet(Infinity, 700);
+      results.push({ depth, data, transfers: link.stats ? link.stats.transfers - before : 0 });
+    }
+  }
+  const full = Math.max(...results.map(r => r.data.length));
+  const reference = results.find(r => r.data.length === full).data;
+  for (const depth of depths) {
+    const own = results.filter(r => r.depth === depth);
+    const good = own.filter(r => r.data === reference).length;
+    const hidden = own.filter(r => {
+      if (r.data === reference) return false;
+      try { const e = endOfJson(r.data); JSON.parse(r.data.slice(r.data.indexOf('{'), e)); return e > 0; } catch { return false; }
+    }).length;
+    summary.push(`config.ini, coda ${depth}: ${good} su ${ROUNDS} complete; byte persi ${own.map(r => full - r.data.length).join(', ')}; trasferimenti ${own.map(r => r.transfers).join(', ')}; JSON valido ma diverso: ${hidden}`);
+  }
+  log(['ESITO PROVA DI LETTURA', ...summary].join('\n  '));
+  setStatus('Prova di lettura finita: copia il registro');
+}
+
+// Lost bytes leave gaps. Marks in `covered` the sent bytes seen in this read; returns false on any other difference.
+function markCovered(sent, back, covered) {
+  const KEY = 12;
+  let s = 0, b = 0;
+  while (b < back.length) {
+    if (sent[s] === back[b]) { covered[s++] = 1; b++; continue; }
+    const next = back.slice(b, b + KEY);
+    const at = next.length < KEY ? sent.length - next.length : sent.indexOf(next, s);
+    if (at < s || !sent.startsWith(next, at)) return false;
+    s = at;
+  }
+  return true;
+}
+
+async function verifyUpload(name, sent) {
+  const covered = new Uint8Array(sent.length);
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    await command(`RD?${name}`);
+    const back = await readUntilQuiet(sent.length, 1500);
+    const same = markCovered(sent, back, covered);
+    const missing = covered.reduce((n, c) => n - c, sent.length);
+    log(`Rilettura ${attempt}: ${sent.length - back.length} byte persi; ${same ? 'quelli ricevuti coincidono' : 'CONTENUTO DIVERSO'}; ancora da verificare ${missing}`);
+    await link.inbox.drain();
+    if (!same) return false;
+    if (!missing) { log('Rilettura: contenuto verificato per intero'); return true; }
+  }
+  return false;
 }
 
 async function doRead() {
@@ -382,17 +490,7 @@ async function doUpload() {
 
     let ok = true;
     if (generated) {
-      await command(`RD?${name}`);
-      const back = await link.inbox.take(d => d.length >= bytes.length ? bytes.length : -1, 3000, 'rilettura');
-      const sent = dec.decode(bytes);
-      if (back === sent) log('Rilettura: contenuto identico');
-      else {
-        ok = false;
-        let i = 0;
-        while (back[i] === sent[i]) i++;
-        log(`Rilettura: DIVERSO dal byte ${i}`);
-      }
-      await link.inbox.drain();
+      ok = await verifyUpload(name, dec.decode(bytes));
     }
     await doRead();
     const found = device.files.find(f => f.name === name);
@@ -412,6 +510,7 @@ function refresh() {
   $('connectUsb').disabled = busy || !!link || !navigator.usb;
   $('disconnect').disabled = busy || !link;
   $('read').disabled = busy || !link;
+  $('stress').disabled = busy || !link;
   $('upload').disabled = busy || !link || !configText || !device;
   $('saveConfig').disabled = !configText;
 }
@@ -441,6 +540,7 @@ $('disconnect').onclick = () => run('Scollegamento...', async () => {
   setStatus('Non collegata');
 });
 $('read').onclick = () => run('Lettura...', doRead);
+$('stress').onclick = () => run('Prova di lettura...', doStress);
 $('upload').onclick = () => run('Caricamento...', doUpload);
 $('saveConfig').onclick = () => {
   const a = document.createElement('a');
@@ -456,7 +556,7 @@ $('copy').onclick = async () => {
 };
 addEventListener('beforeunload', e => { if (busy) e.preventDefault(); });
 
-log('Pagina di prova, versione 3');
+log('Pagina di prova, versione 4');
 log(navigator.userAgent);
 navigator.userAgentData?.getHighEntropyValues(['model', 'platformVersion', 'fullVersionList'])
   .then(v => log(`${v.platform} ${v.platformVersion} ${v.model} ${(v.fullVersionList || []).map(b => `${b.brand} ${b.version}`).join(', ')}`))
