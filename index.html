@@ -200,12 +200,21 @@ async function openUsb() {
     }
     const inbox = new Inbox();
     let closing = false;
+    // The saber drops its output if the host is not ready within 3 ms,
+    // so several requests stay queued. They complete in order.
+    const request = () => {
+      const p = dev.transferIn(epIn.endpointNumber, epIn.packetSize * 8);
+      p.catch(() => {});                 // failures are handled when the promise is awaited
+      return p;
+    };
     (async () => {
       try {
+        const queue = Array.from({ length: 64 }, request);
         while (!closing) {
-          const r = await dev.transferIn(epIn.endpointNumber, epIn.packetSize * 16);
+          const r = await queue.shift();
           if (r.status === 'stall') await dev.clearHalt('in', epIn.endpointNumber);
           else if (r.data?.byteLength) inbox.push(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength));
+          queue.push(request());
         }
       } catch (e) { if (!closing) lost(inbox, e); }
     })();
@@ -447,6 +456,7 @@ $('copy').onclick = async () => {
 };
 addEventListener('beforeunload', e => { if (busy) e.preventDefault(); });
 
+log('Pagina di prova, versione 3');
 log(navigator.userAgent);
 navigator.userAgentData?.getHighEntropyValues(['model', 'platformVersion', 'fullVersionList'])
   .then(v => log(`${v.platform} ${v.platformVersion} ${v.model} ${(v.fullVersionList || []).map(b => `${b.brand} ${b.version}`).join(', ')}`))
