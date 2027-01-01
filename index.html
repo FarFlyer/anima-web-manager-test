@@ -46,7 +46,7 @@
 
 <section>
   <h2>2b. Prova di lettura</h2>
-  <p class="small">Ripete la lettura circa 30 volte e conta gli errori. Non scrive nulla. Dura meno di un minuto: tieni la pagina in primo piano.</p>
+  <p class="small">Ripete la lettura 16 volte e conta gli errori. Non scrive nulla. Dura circa 15 secondi: tieni la pagina in primo piano.</p>
   <button id="stress" disabled>Avvia la prova di lettura</button>
 </section>
 
@@ -215,7 +215,7 @@ async function openUsb() {
     };
     const queue = [];
     const stats = { transfers: 0 };
-    let depth = 64;
+    let depth = 4096;                    // RD? sends about one byte per packet: this covers a whole config.ini
     const fill = () => { while (queue.length < depth && !closing) queue.push(request()); };
     (async () => {
       try {
@@ -340,7 +340,7 @@ async function readUntilQuiet(length, quietMs) {
 
 async function doStress() {
   const ROUNDS = 8;
-  const depths = link.setDepth ? [64, 1024, 4000] : [0];
+  const depths = link.setDepth ? [4096] : [0];
   const summary = [];
   const vLengths = [];
   for (let i = 0; i < ROUNDS; i++) {
@@ -556,7 +556,7 @@ $('copy').onclick = async () => {
 };
 addEventListener('beforeunload', e => { if (busy) e.preventDefault(); });
 
-log('Pagina di prova, versione 4');
+log('Pagina di prova, versione 5');
 log(navigator.userAgent);
 navigator.userAgentData?.getHighEntropyValues(['model', 'platformVersion', 'fullVersionList'])
   .then(v => log(`${v.platform} ${v.platformVersion} ${v.model} ${(v.fullVersionList || []).map(b => `${b.brand} ${b.version}`).join(', ')}`))
